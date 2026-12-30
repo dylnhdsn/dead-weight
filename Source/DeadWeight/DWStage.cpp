@@ -22,14 +22,20 @@ struct FStonework
 
     void Apply(UProceduralMeshComponent* Mesh, bool bDynamic = false)
     {
-        if (bDynamic && Mesh->GetNumSections() && Mesh->GetProcMeshSection(0)->ProcVertexBuffer.Num() == Points.Num())
+        // Project once in local space so the engraving travels with the masonry and silk.
+        // The moving section keeps a fixed topology, retaining the initial bind coordinates.
+        FProcMeshSection* Existing = bDynamic ? Mesh->GetProcMeshSection(0) : nullptr;
+        if (!Existing || Existing->ProcVertexBuffer.Num() != Points.Num())
         {
-            Mesh->UpdateMeshSection(0, Points, {}, {}, Colors, {});
+            TArray<FVector2D> UVs;
+            UVs.Reserve(Points.Num());
+            for (const V& P : Points)
+            {
+                UVs.Emplace(P.X / 620., (P.Z + P.Y * .42) / 620.);
+            }
+            Mesh->CreateMeshSection(0, Points, Tris, {}, UVs, Colors, {}, false);
         }
-        else
-        {
-            Mesh->CreateMeshSection(0, Points, Tris, {}, {}, Colors, {}, false);
-        }
+        else Mesh->UpdateMeshSection(0, Points, {}, {}, Colors, {});
     }
 
     float R(float Low, float High) { return Seed.FRandRange(Low,High); }
