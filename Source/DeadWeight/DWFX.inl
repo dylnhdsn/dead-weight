@@ -289,6 +289,7 @@ if (Canvas)
     };
 
     FDWCombatInk CombatInk;
+    const bool UseSpellArt=DWSpellSheet()!=nullptr;
     // The camera looks along +Y, so positive world X can be screen left.
     const FVector FxBasis=(Project(FVector(100.,0.,100.))-Project(FVector::ZeroVector))*.01;
     auto FxAnchor=[&](int WorldX,int Lane,int Height,int Facing)
@@ -300,7 +301,7 @@ if (Canvas)
         return Screen.X>=-Border && Screen.X<=Canvas->ClipX+Border
             && Screen.Y>=-Border && Screen.Y<=Canvas->ClipY+Border;
     };
-    for(int FxIndex=0;FxIndex<DW::Count;++FxIndex)
+    if(!UseSpellArt) for(int FxIndex=0;FxIndex<DW::Count;++FxIndex)
     {
         const auto& FxShot=R.Shots[FxIndex];
         if(FxShot.Life>0 && FxShot.DX==0 && FxAnchor(FxShot.X,FxShot.Lane,0,1))
@@ -313,11 +314,13 @@ if (Canvas)
         const bool FxStrike=FxUnit.Act>=DW::Jab && FxUnit.Act<=DW::Sweep;
         if(!FxCasting && !FxStrike && FxUnit.Act!=DW::Burst && FxUnit.Flash<=0) continue;
         if(!FxAnchor(FxUnit.X,FxUnit.Lane,FxUnit.Z,FxUnit.Face)) continue;
-        if(FxCasting) CombatInk.Windup(FxUnit,Time);
+        if(FxCasting && !UseSpellArt) CombatInk.Windup(FxUnit,Time);
         if(FxStrike) CombatInk.Strike(FxUnit);
         if(FxUnit.Act==DW::Burst)
             CombatInk.Burst(FDWCombatInk::Unit(FxUnit.Age/21.),FxIndex*503+23);
-        if(FxUnit.Flash>0)
+        const bool SpellContact=FxUnit.Mark==DW::Block || FxUnit.Mark==DW::Cover ||
+            FxUnit.ImpactMove==DW::Bolt || FxUnit.ImpactMove==DW::Pillar;
+        if(FxUnit.Flash>0 && !(UseSpellArt && SpellContact))
             CombatInk.Contact(FxUnit,FxIndex*503+R.Frame+FxUnit.Flash);
     }
     if(CombatInk.Tris.Num())

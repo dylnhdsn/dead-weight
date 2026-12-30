@@ -247,6 +247,9 @@ def sample_clips(a, scene, rigs, meshes, rest_floor, findings):
         ad.action = act
         ad.action_slot = slot
         start, end = map(float, act.frame_range)
+        # Imported glTF timestamps are float32 seconds. Do not create an extra
+        # fractional sample for endpoints like 100.000015 frames.
+        start, end = (float(round(f)) if abs(f-round(f)) < 0.0001 else f for f in (start, end))
         count = max(1, int(math.ceil(end-start))+1)
         times = np.linspace(start, end, min(a.samples or count, count))
         sample = dict(action=act.name, armature=rig.name, slot=slot.identifier, key_channels=len(curves),

@@ -4,26 +4,15 @@ if (Canvas && GEngine && GEngine->GetLargeFont() && Canvas->ClipX > 0 && Canvas-
     const DW::Unit& Hero = R.F[Me];
     const float UI = FMath::Min(Canvas->ClipX / 1920.f, Canvas->ClipY / 1080.f);
     const float W = Canvas->ClipX / UI, H = Canvas->ClipY / UI, Mid = W * .5f;
-    const FLinearColor Ink(.005f,.006f,.011f,.92f), Black(.002f,.002f,.004f);
-    const FLinearColor Bone(1.f,.91f,.73f), Gold(.91f,.59f,.22f), Bronze(.37f,.215f,.08f);
-    const FLinearColor Ash(.54f,.50f,.43f), Scarlet(1.f,.18f,.13f);
-    const FLinearColor Aqua(.19f,.91f,.88f);
+    const FLinearColor Black(.002f,.0018f,.0015f);
+    const FLinearColor Bone(.87f,.755f,.566f), Gold(.59f,.388f,.187f), Bronze(.221f,.122f,.058f);
+    const FLinearColor Ash(.437f,.386f,.31f), Scarlet(.78f,.142f,.075f);
+    const FLinearColor Aqua(.177f,.488f,.409f);
     const float Pulse = .5f + .5f * FMath::Sin(Time * 5.f);
     auto Box = [&](float X, float Y, float DX, float DY, FLinearColor Tint)
     {
         if (DX > 0 && DY > 0)
             DrawRect(Tint, X*UI, Y*UI, FMath::Max(1.f, DX*UI), FMath::Max(1.f, DY*UI));
-    };
-    auto Stroke = [&](float X, float Y, float X2, float Y2, FLinearColor Tint, float Pen=1.5f)
-    {
-        DrawLine(X*UI, Y*UI, X2*UI, Y2*UI, Tint, FMath::Max(1.f, Pen*UI));
-    };
-    auto Gem = [&](float X, float Y, float Radius, FLinearColor Tint, float Pen=1.5f)
-    {
-        Stroke(X-Radius,Y, X,Y-Radius, Tint,Pen);
-        Stroke(X,Y-Radius, X+Radius,Y, Tint,Pen);
-        Stroke(X+Radius,Y, X,Y+Radius, Tint,Pen);
-        Stroke(X,Y+Radius, X-Radius,Y, Tint,Pen);
     };
     // Request glyphs at their final point size for crisp text at each resolution.
     struct FRaidText final : FCanvasTextItem
@@ -38,10 +27,10 @@ if (Canvas && GEngine && GEngine->GetLargeFont() && Canvas->ClipX > 0 && Canvas-
     auto Type = [&](const FString& Words, float X, float Y, float Em, FLinearColor Tint,
                     float Anchor=0.f, float Available=1000.f)
     {
-        FSlateFontInfo FontUI = FaceUI;
+        FSlateFontInfo FontUI = Em>=24.f ? RelicFont : FaceUI;
         FontUI.Size = FMath::Max(6.f,FMath::RoundToFloat(Em*PointScale));
-        if (Em>=30.f) FontUI.TypefaceFontName = FName(TEXT("Bold"));
         FRaidText Run(FVector2D::ZeroVector,FText::FromString(Words),FontUI,Tint);
+        Run.Font=RaidFont;
         FVector2D Extent = Run.GetTextSize(DPI);
         const float Limit = Available*UI*DPI;
         if (Extent.X>Limit)
@@ -53,25 +42,13 @@ if (Canvas && GEngine && GEngine->GetLargeFont() && Canvas->ClipX > 0 && Canvas-
                                  FMath::RoundToFloat(Y*UI*DPI-float(Extent.Y)*.5f)/DPI);
         Canvas->DrawItem(Run);
     };
-    auto Banner = [&](float X, float Y, float DX, float DY)
-    {
-        Box(X,Y+3,DX,DY,FLinearColor(0,0,0,.36f));
-        Box(X,Y,DX,DY,Ink);
-        Box(X,Y,DX,1,Bronze);
-        Box(X+5,Y+DY-1,DX-10,1,Bronze);
-        for (int D : {-1,1})
-        {
-            const float End = X + (D<0 ? DX : 0.f);
-            Stroke(End,Y,End+D*36,Y,Gold,2);
-            Stroke(End,Y,End,Y+10,Gold,2);
-            Stroke(End,Y+11,End+D*11,Y,Bronze);
-        }
+    const DWUI::FrameArt Furniture{*this,UI};
+    auto Banner = [&](float X,float Y,float Width,float Height) {
+        Furniture.Plaque({X,Y,Width,Height});
     };
-    auto Keycap = [&](const TCHAR* KeyName, float X, float Y, float DX, bool Bright=true)
-    {
-        Box(X,Y-14,DX,28,Bright ? Gold : Bronze);
-        Box(X+1,Y-13,DX-2,25,Bright ? FLinearColor(.075f,.047f,.025f) : Black);
-        Type(KeyName,X+DX*.5f,Y,22,Bright ? Bone : Ash,.5f,DX-6);
+    auto Keycap = [&](const TCHAR* KeyName,float X,float Y,float Width,bool Bright=true) {
+        Furniture.Key({X,Y-16,Width,32},Bright?FLinearColor::White:Ash);
+        Type(KeyName,X+Width*.5f,Y,21,Bright?Bone:Ash,.5f,Width-9);
     };
     struct FRelicHUD { int Bit; const TCHAR* Title; const TCHAR* Effect; };
     const FRelicHUD RelicsUI[] = {
@@ -93,15 +70,14 @@ if (Canvas && GEngine && GEngine->GetLargeFont() && Canvas->ClipX > 0 && Canvas-
         return Names;
     };
 
-    if (Hero.Status != DW::Playing)
+    if (!P->InCamp && Hero.Status != DW::Playing)
     {
         const bool Saved = Hero.Status == DW::Escaped;
         const FString Haul = RelicNames(Hero.Bag);
         const FLinearColor Accent = Saved ? Gold : Scarlet;
         const float Y = H*.58f;
         Banner(Mid-375,Y,750,252);
-        Gem(Mid,Y,13,Accent,2);
-        Gem(Mid,Y,6,Bone,2);
+        Furniture.Crest(Mid,Y,70);
         Type(Saved ? TEXT("ESCAPED") : TEXT("SLAIN"),
              Mid,Y+60,68,Saved ? Bone : Accent,.5f);
         Type(FString::Printf(TEXT("%d  %s"),Hero.Kills,Hero.Kills==1 ? TEXT("KILL") : TEXT("KILLS")),Mid,Y+116,25,Gold,.5f);
@@ -113,7 +89,7 @@ if (Canvas && GEngine && GEngine->GetLargeFont() && Canvas->ClipX > 0 && Canvas-
         Keycap(TEXT("H"),Mid-29,Y+214,32);
         Type(TEXT("HIDEOUT"),Mid+24,Y+214,24,Bone);
     }
-    else
+    else if(!P->InCamp)
     {
         const bool Gate = R.AtGate(Me);
         const int Chest = R.CacheAt(Me);
@@ -136,150 +112,114 @@ if (Canvas && GEngine && GEngine->GetLargeFont() && Canvas->ClipX > 0 && Canvas-
                  FMath::Abs(R.F[I].X-Hero.X)<FMath::Abs(R.F[Flank].X-Hero.X))) Flank=I;
         }
 
-        // The two sides share the same geometry, reflected about the duel diamond.
-        // Read HP and Reserve directly so the values change on the exact swap frame.
-        TArray<FCanvasUVTri> Mesh;
-        Mesh.Reserve(192);
-        using Point2 = FVector2D;
-        auto Triangle = [&](Point2 A, Point2 B, Point2 C, FLinearColor CA, FLinearColor CB, FLinearColor CC)
+        // Native 1536 x 1024 artwork. The exposed well and the enamel are sampled at
+        // the same scale, so no detail slides or repeats while damage is applied.
+        UTexture2D* const CombatArt=DWArtwork(TEXT("CombatRelics.png"));
+        UTexture2D* const Fittings=DWArtwork(TEXT("CombatFittings.png"));
+        const float Margin=FMath::Max(18.f,Mid-942.f);
+        auto Sprite=[&](float X,float Y,float DX,float DY,float U,float V,float DU,float DV,
+                        bool Reverse=false,FLinearColor Tone=FLinearColor::White)
         {
-            auto& Tri=Mesh.AddDefaulted_GetRef();
-            Tri.V0_Pos=A*UI; Tri.V1_Pos=B*UI; Tri.V2_Pos=C*UI;
-            Tri.V0_Color=CA; Tri.V1_Color=CB; Tri.V2_Color=CC;
+            if(!CombatArt || DX<=0 || DY<=0) return;
+            DrawTexture(CombatArt,X*UI,Y*UI,DX*UI,DY*UI,(Reverse?U+DU:U)/1536.f,V/1024.f,
+                        (Reverse?-DU:DU)/1536.f,DV/1024.f,Tone,BLEND_Translucent);
         };
-        auto Quad = [&](Point2 A, Point2 B, Point2 C, Point2 D, FLinearColor Top, FLinearColor Bottom)
+        // Each rail has a fixed metal cap at both ends. HP maps only to the painted channel.
+        for(int Side : {1,-1})
         {
-            Triangle(A,B,C,Top,Top,Bottom);
-            Triangle(A,C,D,Top,Bottom,Bottom);
-        };
-        auto Diamond = [&](float X,float Y,float Radius,FLinearColor High,FLinearColor Low)
-        {
-            Quad(Point2(X-Radius,Y),Point2(X,Y-Radius),Point2(X+Radius,Y),Point2(X,Y+Radius),High,Low);
-        };
-        const FLinearColor Graphite(.013f,.015f,.020f), Shade(0,0,0,.33f);
-        const float Margin=FMath::Max(54.f,Mid-916.f);
-        const float Span=Mid-50.f-Margin;
-        for (int Side : {1,-1})
-        {
-            const bool Local=Side==1;
-            const DW::Unit* Unit=Local ? &Hero : Target;
-            if (!Unit) continue;
-            const float Edge=Local ? Margin : W-Margin;
-            auto Pt=[&](float X,float Y){return Point2(Edge+Side*X,Y);};
-            auto Strip=[&](float A,float B,float Y,float Tall,float Tilt,FLinearColor High,FLinearColor Low)
+            const bool Local=Side>0;
+            const int ID=Local ? Me : Focus;
+            if(ID<0) continue;
+            const DW::Unit& Unit=R.F[ID];
+            auto Origin=[&](float X,float DX){return Local ? Margin+X : W-Margin-X-DX;};
+            auto Piece=[&](float X,float Y,float DX,float DY,float U,float V,float DU,float DV,
+                           FLinearColor Tone=FLinearColor::White)
             {
-                if (B>A)
-                    Quad(Pt(A,Y),Pt(B,Y),Pt(B+Tilt,Y+Tall),Pt(A+Tilt,Y+Tall),High,Low);
+                Sprite(Origin(X,DX),Y,DX,DY,U,V,DU,DV,!Local,Tone);
             };
-            const float Ratio=FMath::Clamp(float(Unit->HP)/FMath::Max(1,Unit->MaxHP),0.f,1.f);
-            const float End=Ratio*Span;
-            const FLinearColor Hot=Local ? FLinearColor(1.f,.119f,.054f) : FLinearColor(.054f,.77f,.79f);
-            const FLinearColor Cold=Local ? FLinearColor(.35f,.009f,.018f) : FLinearColor(.007f,.235f,.26f);
-            const FLinearColor Pale=Local ? FLinearColor(1.f,.47f,.23f) : FLinearColor(.55f,1.f,.93f);
-            Strip(-7,Span+8,48,45,17,Shade,Shade);
-            Strip(-7,Span+8,44,45,17,Black,Black);
-            Strip(-5,Span+6,46,41,16,Gold,Bronze);
-            Strip(-3,Span+4,48,37,14,Graphite,Black);
-            Strip(0,Span,51,31,12,FLinearColor(.057f,.044f,.049f),Graphite);
-            Strip(0,End,51,31,12,Hot,Cold);
-            Strip(0,End,51,3,1,Pale,Hot);
-            Strip(7,End+7,69,13,5,Cold,Cold*.64f);
-            Strip(11,End+11,80,2,1,Cold,Hot);
-            if (Unit->Flash>0 && (Unit->Mark==DW::Hit || Unit->Mark==DW::Punish || Unit->Mark==DW::Counter))
+            const float ColorY=Local ? 94.f : 212.f;
+            auto Vitality=[&](float X,float Y,float Length,float Height,int HP,bool Primary)
             {
-                const float Sliver=FMath::Min(Span,End+Span*.085f*Unit->Flash/16.f);
-                Strip(End,Sliver,51,31,12,Bone,Gold);
-            }
-            if (End>3) Strip(End-3,End,51,31,12,Bone,Pale);
-            for(int Mark=1; Mark<4; ++Mark)
-                Strip(Span*Mark/4.f,Span*Mark/4.f+2,51,9,3,Black,Shade);
-            if(Unit->Partner)
-            {
-                const bool KO=Unit->Reserve<=0;
-                const bool Ready=!KO && Unit->Cool==0 && Unit->Act!=DW::Swap;
-                const float Reserve=FMath::Clamp(float(Unit->Reserve)/FMath::Max(1,Unit->MaxHP),0.f,1.f);
-                const float Length=Span*.68f;
-                const FLinearColor Pewter(.18f,.18f,.18f);
-                const FLinearColor Upper=Local ? FLinearColor(.77f,.30f,.24f) : FLinearColor(.22f,.59f,.60f);
-                const FLinearColor Lower=Local ? FLinearColor(.26f,.046f,.037f) : FLinearColor(.024f,.14f,.16f);
-                Strip(10,Length+14,88,23,10,Black,Black);
-                Strip(12,Length+11,89,19,8,KO?Pewter:Bronze,Graphite);
-                Strip(14,Length+9,90,17,7,Graphite,Black);
-                Strip(40,Length+6,92,13,5,KO?Pewter:Graphite,Graphite);
-                Strip(40,40+Reserve*(Length-34),92,13,5,Upper,Lower);
-                Strip(40,40+Reserve*(Length-34),92,2,1,Pale,Upper);
-                Diamond(Edge+Side*30,99,9,Ready?Bone:Pewter,Ready?Gold:Graphite);
-                Diamond(Edge+Side*30,99,6,Black,Black);
-                if(Ready) Diamond(Edge+Side*30,99,4,Gold,Bone);
-                if(KO)
+                const float Ratio=FMath::Clamp(float(HP)/FMath::Max(1,Unit.MaxHP),0.f,1.f);
+                const float Cut=47.f+Ratio*1383.f;
+                const float Scale=Length/1504.f;
+                const FLinearColor Rim=Primary ? FLinearColor::White :
+                    HP>0 ? FLinearColor(.81f,.77f,.7f) : FLinearColor(.20f,.20f,.20f);
+                auto Slice=[&](float A,float B,float Row,FLinearColor Color)
                 {
-                    Strip(22,26,92,14,12,Ash,Pewter);
-                    Strip(34,38,92,14,-12,Ash,Pewter);
+                    Piece(X+(A-24)*Scale,Y-Height*.5f,(B-A)*Scale,Height,A,Row-46,B-A,92,Color);
+                };
+                Slice(24,1528,332,Rim);
+                if(HP>0) Slice(24,Cut,ColorY,Rim);
+                if(Primary && Unit.Flash>0 &&
+                   (Unit.Mark==DW::Hit || Unit.Mark==DW::Punish || Unit.Mark==DW::Counter))
+                {
+                    const float Glint=FMath::Min(1430.f,Cut+118.f*Unit.Flash/16.f);
+                    Piece(X+(Cut-24)*Scale,Y-Height*.185f,(Glint-Cut)*Scale,Height*.37f,
+                          Cut,430,Glint-Cut,10,FLinearColor(.86f,.69f,.50f));
                 }
-            }
-            const float Row=Unit->Partner ? 110.f : 88.f;
-            const float Inset=Unit->Partner ? 10.f : 0.f;
-            Strip(10+Inset,201+Inset,Row,34,17,Graphite,Black);
-            Strip(26+Inset,217+Inset,Row+32,2,1,Bronze,Gold);
-            Strip(21+Inset,28+Inset,Row+4,23,11,Hot,Cold);
-            if(Unit->Partner!=1) Strip(32+Inset,35+Inset,Row+4,23,11,Pale,Hot);
-            const float Meter=FMath::Clamp(Unit->Meter*.01f,0.f,1.f);
-            const float Gauge=FMath::Min(283.f,Span*.48f);
-            Strip(213+Inset,219+Inset+Gauge,Row+5,13,6,Black,Graphite);
-            Strip(218+Inset,218+Inset+Gauge*Meter,Row+8,7,3,Gold,Bronze);
-            for(const float Threshold : {DW::CancelCost*.01f,.60f})
+            };
+            auto Medal=[&](int Face,float X,float Y,float DX,float DY,FLinearColor Tone)
             {
-                const float X=217+Inset+Threshold*Gauge;
-                Strip(X-1,X+3,Row+5,13,6,Black,Black);
-                Strip(X,X+1.5f,Row+5,13,6,Meter>=Threshold?Bone:Ash,Bronze);
+                constexpr float Start[]={5,385,765,1143};
+                constexpr float End[]={383,763,1141,1531};
+                // Only the hooded portrait looks left in the source painting.
+                Sprite(Origin(X,DX),Y,DX,DY,Start[Face],509,End[Face]-Start[Face],470,
+                       (Face==1)==Local,Tone);
+            };
+            auto Jewel=[&](float X,float Y,float Width,FLinearColor Tone)
+            {
+                DrawTexture(Fittings,Origin(X-Width*.44f,Width*.88f)*UI,(Y-Width*.60f)*UI,
+                    Width*.88f*UI,Width*1.2f*UI,958/1536.f,695/1024.f,164/1536.f,244/1024.f,Tone,BLEND_Translucent);
+            };
+            const int Face=ID<2 ? ID^(Unit.Partner==2 ? 1:0) :
+                Unit.Style==3 ? 3 : (ID%4==2 ? 1:2);
+            Vitality(104,47,680,55,Unit.HP,true);
+            if(Unit.Partner)
+            {
+                Vitality(143,81,437,31,Unit.Reserve,false);
+                const bool Ready=Unit.Reserve>0 && Unit.Cool==0 && Unit.Act!=DW::Swap;
+                Jewel(555,81,19,Ready ? FLinearColor::White : FLinearColor(.14f,.14f,.15f));
             }
+
+            // The narrow diamond-tipped bar is the 45/60 resource gauge. On teams
+            // it sits beneath the partner's life bar instead of occupying that slot.
+            const float RailX=Unit.Partner ? 147.f:107.f;
+            const float RailY=Unit.Partner ? 104.f:80.f;
+            const float RailW=Unit.Partner ? 287.f:335.f;
+            const float Meter=FMath::Clamp(Unit.Meter*.01f,0.f,1.f);
+            const float ChannelX=RailX+RailW*21.f/1439.f;
+            const float ChannelW=RailW*1348.f/1439.f;
+            Piece(RailX,RailY-15,RailW,30,24,407,1439,56,FLinearColor(.90f,.87f,.81f));
+            Piece(ChannelX,RailY-3.6f,ChannelW,7.2f,45,316,1348,32);
+            Piece(ChannelX,RailY-3.6f,ChannelW*Meter,7.2f,45,ColorY-16,
+                  1348*Meter,32,FLinearColor(1.32f,1.25f,1.2f));
+            for(float Threshold : {DW::CancelCost*.01f,.6f})
+            {
+                Jewel(ChannelX+ChannelW*Threshold,RailY,8,
+                      Meter>=Threshold ? FLinearColor(.72f,.72f,.62f) : FLinearColor(.13f,.12f,.10f));
+            }
+            if(Unit.Partner)
+            {
+                const FLinearColor Tone=Unit.Reserve<=0 ? FLinearColor(.135f,.135f,.135f) :
+                    Unit.Cool ? FLinearColor(.52f,.50f,.47f) : FLinearColor::White;
+                Medal(Face^1,99,65,60,72,Tone);
+            }
+            Medal(Face,0,2,132,145,FLinearColor::White);
         }
-        Diamond(Mid,68,27,Shade,Shade);
-        Diamond(Mid,66,26,Black,Black);
-        Diamond(Mid,66,23,Gold,Bronze);
-        Diamond(Mid,66,20,Graphite,Black);
         if(Target)
         {
-            Triangle(Point2(Mid-13,66),Point2(Mid,52),Point2(Mid,80),Scarlet,Bone,Scarlet);
-            Triangle(Point2(Mid+13,66),Point2(Mid,52),Point2(Mid,80),Aqua,Bone,Aqua);
-        }
-        Diamond(Mid,66,6,Bone,Gold);
-        const FCanvasTileItem WhiteTile(Point2::ZeroVector,Point2(1.,1.),FLinearColor::White);
-        FCanvasTriangleItem Batch(Point2::ZeroVector,Point2::ZeroVector,Point2::ZeroVector,WhiteTile.Texture);
-        Batch.BlendMode=SE_BLEND_Translucent;
-        Batch.TriangleList=MoveTemp(Mesh);
-        Canvas->DrawItem(Batch);
-        auto NameOf=[&](int ID) -> const TCHAR*
-        {
-            if(ID<2 && R.F[ID].Partner)
-            {
-                if(ID==0) return R.F[ID].Partner==1 ? TEXT("P1    /    I") : TEXT("P1    /    II");
-                return R.F[ID].Partner==1 ? TEXT("P2    /    I") : TEXT("P2    /    II");
-            }
-            if(ID<2) return ID==0 ? TEXT("PLAYER 1") : TEXT("PLAYER 2");
-            return R.F[ID].Style==3 ? TEXT("WARDEN") : TEXT("RAIDER");
-        };
-        Type(NameOf(Me),Margin+(Hero.Partner?68:58),Hero.Partner?126:104,27,Bone,0,139);
-        if(Target)
-        {
-            Type(NameOf(Focus),W-Margin-(Target->Partner?68:58),Target->Partner?126:104,27,Bone,1,139);
             const FVector Above=Project(FVector(Target->X,(Target->Lane-1)*430,
                 Target->Z+(Target->Style==3 ? 224.f : 208.f)));
             const float X=float(Above.X)/UI, Y=float(Above.Y)/UI-2*Pulse;
             if(X>14 && X<W-14 && Y>158 && Y<H-62)
-            {
-                for(int D : {-1,1})
-                {
-                    Stroke(X+D*11,Y-9,X,Y,Black,7);
-                    Stroke(X+D*11,Y-9,X,Y,Aqua,3.5f);
-                }
-            }
+                DrawTexture(Fittings,(X-12)*UI,(Y-29)*UI,24*UI,33*UI,653/1536.f,652/1024.f,
+                    230/1536.f,322/1024.f,FLinearColor::White,BLEND_Translucent);
         }
 
         auto Call=[&](const FString& Words,float X,float Y,float Limit,FLinearColor Tint)
         {
-            Box(X-Limit*.5f,Y-18,Limit,36,Ink);
-            Box(X-Limit*.5f,Y-18,3,36,Tint);
+            Banner(X-Limit*.5f,Y-18,Limit,36);
             Type(Words,X,Y,25,Tint,.5f,Limit-19);
         };
         if (Flank>=0)
@@ -324,11 +264,10 @@ if (Canvas && GEngine && GEngine->GetLargeFont() && Canvas->ClipX > 0 && Canvas-
             const int Dir=Axis*Gap<0?-1:1;
             const float X=Dir<0 ? 46.f : W-46.f;
             const float Y=H-61.f;
-            const FLinearColor Route(0.012f,.013f,.018f,.87f);
             const float Anchor=Dir<0?0.f:1.f;
-            Box(Dir<0?X-23:X-166,Y-19,189,38,Route);
-            Stroke(X-Dir*6,Y-8,X+Dir*3,Y,Gold,3);
-            Stroke(X-Dir*6,Y+8,X+Dir*3,Y,Gold,3);
+            Banner(Dir<0?X-23:X-166,Y-19,189,38);
+            DrawTexture(Fittings,(X-15)*UI,(Y-10)*UI,30*UI,20*UI,(Dir<0?611.f:378.f)/1536.f,
+                        736/1024.f,Dir*233/1536.f,163/1024.f,FLinearColor::White,BLEND_Translucent);
             const FString Label=FString::Printf(TEXT("%s   %.1f m"),Far?TEXT("FAR"):TEXT("NEAR"),FMath::Abs(Gap)*.01f);
             Type(Label,X-Dir*22,Y,23,Aligned ? Bone : Gold,Anchor,130);
         }
@@ -338,15 +277,17 @@ if (Canvas && GEngine && GEngine->GetLargeFont() && Canvas->ClipX > 0 && Canvas-
             const FString Offer=HasChest ? RelicNames(R.Chests[Chest].Items)
                                         : Pickup ? RelicNames(Hero.LastItem) : FString();
             const float Half=Gate?202.f:FMath::Clamp(92.f+Offer.Len()*6.5f,145.f,330.f);
-            Box(Mid-Half,Y-25,Half*2,50,Ink);
+            Banner(Mid-Half,Y-25,Half*2,50);
             if(Gate || HasChest)
             {
                 Keycap(TEXT("E"),Mid-Half+12,Y,35);
                 if(Gate)
                 {
                     Type(TEXT("HOLD TO EXTRACT"),Mid-139,Y,25,Bone,0,202);
-                    Box(Mid+65,Y-4,116,8,Bronze);
-                    Box(Mid+65,Y-4,116.f*Hero.Progress/DW::ExitTicks,8,Gold);
+                    Box(Mid+65,Y-5,116,10,Bronze);
+                    Box(Mid+66,Y-4,114,8,Black);
+                    const float Extracted=114.f*Hero.Progress/DW::ExitTicks;
+                    if(Extracted>0) Sprite(Mid+66,Y-4,Extracted,8,47,430,1347*Extracted/114.f,10);
                 }
                 else Type(FString(TEXT("LOOT  "))+Offer,Mid+23,Y,24,Bone,.5f,2*Half-78);
             }
@@ -355,7 +296,7 @@ if (Canvas && GEngine && GEngine->GetLargeFont() && Canvas->ClipX > 0 && Canvas-
         }
         if (ShowHelp)
         {
-            Box(0,0,W,H,FLinearColor(.003f,.004f,.006f,.44f));
+            Box(0,0,W,H,FLinearColor(.003f,.002f,.001f,.58f));
             const float Top=H*.5f-243;
             Banner(Mid-501,Top,1002,486);
             Type(TEXT("CONTROLS"),Mid,Top+44,37,Bone,.5f);
@@ -386,5 +327,10 @@ if (Canvas && GEngine && GEngine->GetLargeFont() && Canvas->ClipX > 0 && Canvas-
             Hint(1,7,TEXT("T"),TEXT("Tag partner"));
             Hint(1,8,TEXT("F2"),TEXT("Toggle HUD"));
         }
+    }
+    if(P->Sheet())
+    {
+        #include "DWPackArt.inl"
+        #include "DWOverlay.inl"
     }
 }

@@ -71,7 +71,7 @@ void ADWMode::Logout(AController* Exiting)
 void ADWMode::BeginPlay()
 {
     Super::BeginPlay();
-    bTest=Flag(TEXT("DWSmoke")) || Flag(TEXT("DWReview")) || Flag(TEXT("DWTest"));
+    bTest=Flag(TEXT("DWSmoke")) || Flag(TEXT("DWReview")) || Flag(TEXT("DWTest")) || Flag(TEXT("DWPackTest"));
     Live.Reset(); Running=GetNetMode()!=NM_Standalone || Flag(TEXT("DWSmoke")) || Flag(TEXT("DWTest"));
     if(GetNetMode()==NM_DedicatedServer) Live.Humans=0;
     if(auto* P=Seats[0].Get())
@@ -171,6 +171,8 @@ void ADWPlayer::SendFrame(const DW::Raid& R)
 void ADWPlayer::ReceiveFrame_Implementation(const TArray<uint8>& Data)
 {
     FMemoryReader Ar(Data); Ar<<Seat; Snapshot(Ar,View);
+    // Release reservations on confirmation, gear loss or raid end, even with Tab closed.
+    PendingStows &= View.F[Seat].Alive() ? View.F[Seat].Bag : 0;
     if(!Previous) { UE_LOG(LogTemp,Display,TEXT("DW received frame %d seat %d"),View.Frame,Seat); Previous=1; }
     InCamp=false;
 }
@@ -200,8 +202,9 @@ void ADWPlayer::PlayerTick(float Dt)
     if(!IsLocalController() || Smoke) return;
     Clock+=Dt;
     auto* Mode=GetWorld()->GetAuthGameMode<ADWMode>();
+    #include "DWPackTest.inl"
     auto Tap=[&](FKey Key){return WasInputKeyJustPressed(Key);};
-    if(Tap(EKeys::F2)) Clean=!Clean;
+    if(!Sheet() && Tap(EKeys::F2)) Clean=!Clean;
     if(Review && Mode) { PlayReview(); UpdateScene(Dt); return; }
     if(Mode && GetNetMode()==NM_Standalone && (InCamp || InLab) && Tap(EKeys::F3)) {
         InLab=!InLab; InCamp=!InLab; BagOpen=Preview=Clean=false; Held=Edges=0;

@@ -4,6 +4,8 @@
 #include "GameFramework/Actor.h"
 #include "DWMannequin.generated.h"
 
+class USkeletalMeshComponent;
+class UAnimSequence;
 class UMaterialInterface;
 class UProceduralMeshComponent;
 
@@ -22,6 +24,12 @@ public:
 private:
     UPROPERTY()
     TObjectPtr<UProceduralMeshComponent> Body;
+    UPROPERTY() TObjectPtr<USkeletalMeshComponent> Character;
+    UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Motions;
+    int ActiveMotion=-1, SkinIndex=1;
+    void LoadCharacter();
+    void SampleCharacter(int Facing,int Action,double Phase,float Time,float Speed,float Flash,double Height,double Bulk);
+    FVector Grip(const FName& Name) const;
     int32 Form = 0;
     int32 Gear = 0;
     int32 Shape = 0;

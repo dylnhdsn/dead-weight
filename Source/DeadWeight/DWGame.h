@@ -10,8 +10,10 @@
 
 namespace DWUI
 {
-    inline constexpr float GridX=1056, GridY=166, Cell=90;
-    inline constexpr float SlotX[]={152,804,152,804,152}, SlotY[]={636,532,448,303,260};
+    inline constexpr float CampOffset=-108;
+    inline constexpr float DeployX=1432,DeployY=940,DeployW=416,DeployH=74;
+    inline constexpr float FieldX=1432,FieldY=490,FieldCell=52,FieldRadius=38;
+    inline constexpr float FieldSlotX[]={1468,1554,1640,1726,1812},FieldSlotY[]={297,297,297,297,297};
 }
 
 class ADWMannequin;
@@ -49,6 +51,9 @@ public:
     void SetSheetInput(bool Show);
     void InventoryTick();
     UFUNCTION(Server,Reliable) void ServerWear(int32 Slot,bool Equip);
+    UFUNCTION(Client,Reliable) void ClientStowRejected(int32 Slot);
+    // Reserve local cells only. Actual equipment always comes from the raid.
+    int32 PendingStows=0;
     bool ArtMode=false, Clean=false; float Clock=0;
     int32 ReadButtons();
     void UpdateScene(float Dt);

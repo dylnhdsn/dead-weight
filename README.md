@@ -4,11 +4,11 @@
 
 The default build is a **playable whitebox**. Articulated mannequins and neutral scenery make spacing, guard height and lane changes easier to judge. The prototype spans seven connected regions across 280 metres, with two player slots and 24 additional enemies.
 
-[Playtest releases](https://github.com/dylnhdsn/dead-weight/releases) · [Combat lab](Docs/AdvancedCombat.md) · [Testing and releases](Docs/CI.md) · [CI workflow](.github/workflows/ci.yml)
+[Playtest releases](https://github.com/dylnhdsn/dead-weight/releases) · [Combat lab](Docs/AdvancedCombat.md) · [UI kit](Docs/Interface.md) · [Testing and releases](Docs/CI.md) · [CI workflow](.github/workflows/ci.yml)
 
 ![Two tag teams on the Causeway](Docs/Screens/Tag.png)
 
-[Inventory](Docs/Screens/Inventory.png) · [Raid map](Docs/Screens/RaidMap.png) · [Frame lab](Docs/Screens/Lab.png) · [Starter art](Docs/ArtWorkflow.md)
+[Live inventory](Docs/Screens/Inventory.png) · [Hideout](Docs/Screens/Hideout.png) · [Raid map](Docs/Screens/RaidMap.png) · [Frame lab](Docs/Screens/Lab.png) · [Starter art](Docs/ArtWorkflow.md)
 
 ## Play
 
@@ -62,6 +62,8 @@ In the hideout, **T** selects one fighter with 1,200 HP or a tag duo with 700 HP
 
 ### Packing and equipment
 
+Press **Tab** in a raid to see your equipment, current stats and pack in a single overlay. The camera keeps following the fight. Enemies can hit you while you manage your gear. Close with **Tab** to resume combat input. The same panel shows your safe stash in the hideout.
+
 Drag and drop gear on the **8 × 6** grid. Press **R** while dragging to rotate the item. Right-click to equip or stow it, or use **1–5** for quick selection. In a raid, wait until your fighter is idle to change equipment. Only equipped items grant their effects.
 
 | Slot | Loot | What changes |
@@ -94,7 +96,7 @@ Network play goes directly into the raid. The guest takes over the rival slot. T
 | `.\Tools\Play.ps1 -Mode Build` | Compile the editor target without launching it. |
 | `.\Tools\Play.ps1 -Mode Editor` | Open the project. Press Play to spawn the scene in the empty Causeway map. |
 | `.\Tools\Play.ps1 -Mode Smoke` | Run the 120-tick startup, pickup and movement check without rendering. Look for `DW_SMOKE_PASS` in the log. |
-| `.\Tools\Play.ps1 -Mode Review` | Capture scripted review frames under `Saved/Progress`. This mode skips the player profile. |
+| `.\Tools\Play.ps1 -Mode Review` | Capture 28 scripted frames under `Saved/Progress`. Compare 21 (pack), 26 (closed) and 27 (rotated item) with the same camera. This mode skips the player profile. |
 | `.\Tools\Play.ps1 -Mode Package` | Cook and archive a Win64 Development build under `Saved/Package`. |
 
 The [simulation](Source/DeadWeight/DWSim.cpp) and [inventory grid](Source/DeadWeight/DWPack.h) run without Unreal. To run the [combat tests](Tests/CombatTests.cpp) and [packing tests](Tests/PackTests.cpp), use an x64 Visual Studio Developer Command Prompt at the project root.
@@ -118,6 +120,6 @@ Launch a packaged build with `.\DeadWeight.exe -DWArt` to try the illustrated en
 & "$env:UE59_ROOT\Engine\Binaries\Win64\UnrealEditor.exe" (Resolve-Path .\DeadWeight.uproject).Path -game -DWArt
 ```
 
-The public build excludes Meshy assets. Experimental visuals, equipment fitting and animation are subject to change. Use the default whitebox when comparing gameplay results.
+In the local editor, the first fighter uses the optional Weathered mesh and nine motion clips if imported. Pass `-DWWhitebox` to compare against the original mannequin. The model has baked clothing and some moves share animations. Public builds exclude the Meshy files.
 
 [Combat research](Docs/CombatResearch.md) explains the original design hypotheses. [Animation and rendering](Docs/AnimationAndRendering.md) covers the art experiments and visual tests. For current rules and exact frame values, use the [move table](Source/DeadWeight/DWSim.h) and [simulation](Source/DeadWeight/DWSim.cpp).

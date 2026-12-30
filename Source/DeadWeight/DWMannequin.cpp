@@ -1,4 +1,10 @@
 #include "DWMannequin.h"
+#include "Animation/AnimSequence.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
@@ -154,12 +160,14 @@ void ADWMannequin::Setup(UMaterialInterface* Material,int32 Style)
     Form=Style;
     DyeIndex=Style==1?1:0;
     Body->SetMaterial(0,Material);
+    if(Style==0 && !FParse::Param(FCommandLine::Get(),TEXT("DWWhitebox"))) LoadCharacter();
     Pose(1,0,0,0,0,0);
 }
 
 void ADWMannequin::Customize(int32 Dye,int32 Skin,int32 Build)
 {
     DyeIndex=FMath::Clamp(Dye,0,3);
+    SkinIndex=FMath::Clamp(Skin,0,3);
     Shape=FMath::Clamp(Build,0,3);
 }
 
@@ -376,10 +384,25 @@ void ADWMannequin::Pose(int32 Facing,int32 Action,float Phase,float Time,float S
     Arm(LeadShoulder,Off,1.);
     Arm(RearShoulder,Hand,-1.);
 
+    if(Character)
+    {
+        // Keep equipment geometry shared with the whitebox. Express the actual
+        // animated joint positions in the actor's side-on, unmirrored space.
+        SampleCharacter(Facing,Action,T,Time,Speed,Flash,Height,Bulk);
+        Points.Reset(); Colors.Reset();
+        F.Height=1.; F.Roll=0.; F.Co=1.; F.Si=0.;
+        auto LocalJoint=[&](const TCHAR* Joint){ V P=Grip(Joint); P.X*=F.Facing; return P; };
+        Hand=Mix(LocalJoint(TEXT("hand_r")),LocalJoint(TEXT("middle_01_r")),.78)
+            +(LocalJoint(TEXT("middle_02_r"))-LocalJoint(TEXT("middle_01_r"))).GetSafeNormal()*2.;
+        Off=LocalJoint(TEXT("middle_01_l"));
+        Head=LocalJoint(TEXT("head"))+V(5,0,9);
+        RearShoulder=LocalJoint(TEXT("upperarm_r"));
+    }
+
     if(Shield)
     {
         const V Axis=V(.72,-.65,.11).GetSafeNormal();
-        const V Hub=Off+Axis*10.;
+        const V Hub=Off+Axis*10.+(Character && !Guard?V(7.,0.,-14.):V::ZeroVector);
         const double Radius=Guard?28.:23.;
         F.Shell(Hub-Axis*6.,Hub+Axis*8.,Rubber,{{0,0,0},{.28,Radius,Radius},{.59,Radius,Radius},{.88,0,0}},16);
         F.Shell(Hub,Hub+Axis*10.,White,{{.16,Radius*.95,Radius*.95},{.49,Radius*.73,Radius*.73},{.9,0,0}},16);

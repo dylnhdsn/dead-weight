@@ -1,3 +1,4 @@
+#include "DWInkTextures.h"
 #include "DWGame.h"
 #include "DWMannequin.h"
 #include "DWWhitebox.h"
@@ -13,7 +14,11 @@
 #include "UnrealClient.h"
 #include "Misc/Paths.h"
 
-namespace { float Depth(int Lane) { return 430.f*(Lane-1); } }
+namespace
+{
+float Depth(int Lane) { return 430.f*(Lane-1); }
+bool IsPackReview(int Step) { return Step==21 || Step==26 || Step==27; }
+}
 
 void ADWPlayer::SetUpScene()
 {
@@ -72,6 +77,9 @@ void ADWPlayer::SetUpScene()
 void ADWPlayer::UpdateScene(float Dt)
 {
     if(!Cam || !Room) return;
+    // Use a single idle sample for the three pack comparisons. Restore the running
+    // review clock before the next tick, including when the scene updates twice.
+    TGuardValue<float> PoseClock(Clock,Review && IsPackReview(ReviewStep-1) ? 30.25f : Clock);
     if(GetViewTarget()!=Cam) SetViewTarget(Cam);
     auto& Hero=View.F[Seat];
     // Use the active pair's midpoint, limit the pull when a third party walks away.
@@ -83,11 +91,11 @@ void ADWPlayer::UpdateScene(float Dt)
     const float Zoom=FMath::GetMappedRangeValueClamped(FVector2D(288,655),FVector2D(742,965),FMath::Abs(Gap));
     float TargetZ=118.f+Hero.Z*.52f;
     if(J>=0 && FMath::Abs(Gap)<420) TargetZ=FMath::Max(TargetZ,118.f+View.F[J].Z*.47f);
-    auto Chase=[&](float From,float To,float Rate){ return Dt<=0 || Sheet()?To:FMath::FInterpTo(From,To,Dt,Rate); };
-    CamX=Chase(CamX,Sheet()?-210.f:Desired,8.f);
-    CamY=Chase(CamY,Sheet()?0:ActiveY,13.f);
-    CamZ=Chase(CamZ,Sheet()?62:TargetZ,14.f);
-    Width=Chase(Width,Sheet()?690.f:Zoom+Hero.Z*.42f,7.f);
+    auto Chase=[&](float From,float To,float Rate){ return Dt<=0 || InCamp?To:FMath::FInterpTo(From,To,Dt,Rate); };
+    CamX=Chase(CamX,InCamp?-210.f:Desired,8.f);
+    CamY=Chase(CamY,InCamp?0:ActiveY,13.f);
+    CamZ=Chase(CamZ,InCamp?93:TargetZ,14.f);
+    Width=Chase(Width,InCamp?440.f:Zoom+Hero.Z*.42f,7.f);
     const FRotator Aim(-8,90,0);
     const FVector Up=FRotationMatrix(Aim).GetUnitAxis(EAxis::Z);
     const FVector Center(CamX,CamY,CamZ);
@@ -99,11 +107,11 @@ void ADWPlayer::UpdateScene(float Dt)
         else if(Hero.X>1560) Region=0;
         else if(FMath::Abs(Hero.X)<1400) Region=2;
         for(int I=0;I<3;++I) Sky->SetMeshSectionVisible(I,I==Region);
-        Sky->SetWorldLocationAndRotation(Center+Aim.Vector()*3800+Up*(Sheet()?48:80)
-            +FVector(Sheet()?-55:-CamX*.036f,0,0),FRotator(0,0,8.f));
-        Sky->SetWorldScale3D(Sheet()?FVector(528,1,215):FVector(850,1,355));
-        Stage->SetActorHiddenInGame(Sheet());
-        if(!Sheet()) Stage->Animate(CamX,Clock);
+        Sky->SetWorldLocationAndRotation(Center+Aim.Vector()*3800+Up*(InCamp?48:80)
+            +FVector(InCamp?-55:-CamX*.036f,0,0),FRotator(0,0,8.f));
+        Sky->SetWorldScale3D(InCamp?FVector(528,1,215):FVector(850,1,355));
+        Stage->SetActorHiddenInGame(InCamp);
+        if(!InCamp) Stage->Animate(CamX,Clock);
     }
     else Room->Animate(CamX,Clock);
     WhiteProps();
@@ -113,7 +121,7 @@ void ADWPlayer::UpdateScene(float Dt)
         auto* Prop=Props[Id].Get(); Prop->SetActorHiddenInGame(false);
         Prop->SetActorLocation(FVector(X,Depth(Lane),Z)); Prop->Animate(Clock,Phase);
     };
-    if(!Sheet() && ArtMode)
+    if(!InCamp && ArtMode)
     {
         for(int I=0;I<DW::Caches;++I)
             if(const auto& C=View.Chests[I]; C.Items) Show(I,C.X,C.Lane,0);
@@ -123,27 +131,27 @@ void ADWPlayer::UpdateScene(float Dt)
     for(int I=0;I<DW::Count;++I)
     {
         auto& U=View.F[I]; auto* Model=Models[I].Get(); auto S=View.Shots[I];
-        if(ArtMode && !Sheet() && S.Life) {
+        if(ArtMode && !InCamp && S.Life && !DWSpellSheet()) {
             int Id=DW::Caches+2+I*2;
             if(S.DX) {
                 Props[Id]->SetActorScale3D(FVector(S.DX>0?1:-1,1,1));
                 Show(Id,S.X,S.Lane,0,95);
             } else if(S.Life<=9) Show(Id+1,S.X,S.Lane,1-S.Life/9.f);
         }
-        bool Hide=Sheet() ? I!=Seat : FMath::Abs(U.X-CamX)>1200 || U.Status==DW::Escaped || (U.Status==DW::Dead && U.Age>=59);
-        bool OtherLane=!Sheet() && U.Lane!=Hero.Lane && U.Act!=DW::Shift;
+        bool Hide=InCamp ? I!=Seat : FMath::Abs(U.X-CamX)>1200 || U.Status==DW::Escaped || (U.Status==DW::Dead && U.Age>=59);
+        bool OtherLane=!InCamp && U.Lane!=Hero.Lane && U.Act!=DW::Shift;
         if(OtherLane && (FMath::Abs(U.X-Hero.X)<172 || (J>=0 && FMath::Abs(U.X-View.F[J].X)<165))) Hide=true;
         Model->SetActorHiddenInGame(Hide);
         if(Hide) continue;
         Model->SetActorScale3D(FVector(OtherLane?.66f:1.f));
         bool Alt=U.Partner==2;
-        int Gear=Sheet()?Worn():U.Bag;
+        int Gear=InCamp?Worn():U.Bag;
         Model->Equip(Gear);
         if(I<2) Model->Customize((GetNetMode()==NM_Standalone && I==Seat?Dye:I)^(Alt?3:0),
             I==Seat?Skin:2,Alt?2:I==Seat?Build:0);
-        if(Sheet())
+        if(InCamp)
         {
-            const FVector Spot(CamX+174,0,0);
+            const FVector Spot(CamX+60,0,0);
             Model->SetActorLocation(Spot); Model->Pose(-1,0,0,FMath::FloorToFloat(Clock*24)/24,0,0);
             continue;
         }
@@ -179,8 +187,14 @@ void ADWPlayer::PlayReview()
     auto* Mode=GetWorld()->GetAuthGameMode<ADWMode>();
     if(!Mode) return;
     Mode->Running=false;
-    const int Step=FMath::FloorToInt(Clock/1.4f);
-    if(Step>=23) { FPlatformMisc::RequestExit(false); return; }
+    // A long shader or asset load must not skip a screenshot.
+    static int Captured=-1;
+    if(ReviewStep==0) Captured=-1;
+    const int Step=FMath::Min(FMath::FloorToInt(Clock/1.4f),Captured+1);
+    if(Step>=28) {
+        if(!FScreenshotRequest::IsScreenshotRequested() || Clock>42.f) FPlatformMisc::RequestExit(false);
+        return;
+    }
     if(ReviewStep!=Step+1) {
         ReviewStep=Step+1;
         InCamp=Step<=2; Preview=Step==2; BagOpen=false; ShowMap=Step==11; InLab=Step==12; Trial=0; Inspect=Step==0?-1:2;
@@ -207,16 +221,43 @@ void ADWPlayer::PlayReview()
         }
         if(Step==20) { H.Partner=1; H.Reserve=455; H.HP=540; H.MaxHP=700; H.Cool=83;
             T.Partner=2; T.Reserve=615; T.HP=404; T.MaxHP=700; T.X=H.X-260; }
-        if(Step==21) { BagOpen=true; H.Bag=4; H.Stowed=27; }
-        if(Step==22) { H.X=9800; T.X=10100; H.Face=1; H.Focus=-1; }
-        Grid().Sync(StoredGear());
-        UpdateScene(0);
-    }
-    if(Clock-1.4f*Step>.84f && ReviewStep==Step+1) {
-        static int Captured=-1;
-        if(Captured!=Step) {
-            FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Progress/%s-%02d.png"),ArtMode?TEXT("Art"):TEXT("Box"),Step)),true,false);
-            Captured=Step;
+        if(IsPackReview(Step)) {
+            BagOpen=Step!=26; H.Bag=4; T.X=H.X-234; H.Stowed=27;
+            Drag=Hover=Socket=GridCol=GridRow=-1; Turned=false;
+            MX=MY=-1; OffsetX=OffsetY=0;
         }
+        if(Step==22) { H.X=9800; T.X=10100; H.Face=1; H.Focus=-1; }
+        if(Step==23) { H.Act=DW::Jab; H.Age=5; H.Duration=16; H.Bag=0; T.X=H.X-115; }
+        if(Step==24) { H.Act=DW::Pillar; H.Age=20; H.Duration=48; T.X=H.X-330; View.Shots[0]={T.X,1,0,18,0}; }
+        if(Step==25) { H.Act=DW::Bolt; H.Age=13; H.Duration=39; T.X=H.X-300; }
+        Grid().Sync(StoredGear());
+        if(Step==27) {
+            // Hold the bone quarrel over a free 3x1 footprint without committing the drop.
+            Drag=Inspect=0; Turned=true; GridCol=2; GridRow=4;
+            OffsetX=Grid().H(Drag)*.5f; OffsetY=Grid().W(Drag)*.5f;
+            MX=DWUI::FieldX+(GridCol+OffsetX)*DWUI::FieldCell;
+            MY=DWUI::FieldY+(GridRow+OffsetY)*DWUI::FieldCell;
+        }
+        UpdateScene(0);
+        return;
+    }
+    if(Clock-1.4f*Step>.84f && Captured!=Step) {
+        if(IsPackReview(Step)) {
+            static FTransform OpenCamera;
+            static float OpenWidth=0;
+            const float LensWidth=Cam->GetCameraComponent()->OrthoWidth;
+            if(Step==21) { OpenCamera=Cam->GetActorTransform(); OpenWidth=LensWidth; }
+            const bool SameCamera=OpenCamera.Equals(Cam->GetActorTransform(),.001f)
+                && FMath::IsNearlyEqual(OpenWidth,LensWidth,.001f);
+            const bool ValidDrag=Step==27 ? Drag==0 && Turned && Grid().Fits(Drag,GridCol,GridRow,Turned,StoredGear())
+                                          : Drag<0;
+            if(!SameCamera || InCamp || BagOpen!=(Step!=26) || !ValidDrag) {
+                UE_LOG(LogTemp,Error,TEXT("DWReview pack %d failed: camera=%d open=%d drag=%d"),Step,int(SameCamera),int(BagOpen),int(ValidDrag));
+            } else {
+                UE_LOG(LogTemp,Display,TEXT("DWReview pack %d PASS open=%d item=%d width=%.2f"),Step,int(BagOpen),Drag,LensWidth);
+            }
+        }
+        FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Progress/%s-%02d.png"),ArtMode?TEXT("Art"):TEXT("Box"),Step)),true,false);
+        Captured=Step;
     }
 }

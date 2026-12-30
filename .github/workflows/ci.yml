@@ -41,7 +41,7 @@ jobs:
           $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (!$vs) { throw 'MSVC x64 is missing' }
           "VCVARS=$vs\VC\Auxiliary\Build\vcvars64.bat" >> $env:GITHUB_ENV
-      - name: Run headless combat, inventory, map and lab tests
+      - name: Run combat, inventory, UI slicing, map and lab tests
         shell: cmd
         run: |
           call "%VCVARS%" || exit /b 1
@@ -50,6 +50,8 @@ jobs:
           "%RUNNER_TEMP%\CombatTests.exe" || exit /b 1
           cl.exe %CXXFLAGS% Tests\PackTests.cpp /Fe:"%RUNNER_TEMP%\PackTests.exe" || exit /b 1
           "%RUNNER_TEMP%\PackTests.exe" || exit /b 1
+          cl.exe %CXXFLAGS% Tests\FrameTests.cpp /Fe:"%RUNNER_TEMP%\FrameTests.exe" || exit /b 1
+          "%RUNNER_TEMP%\FrameTests.exe" || exit /b 1
           cl.exe %CXXFLAGS% Tests\MapTests.cpp Source\DeadWeight\DWSim.cpp /Fe:"%RUNNER_TEMP%\MapTests.exe" || exit /b 1
           "%RUNNER_TEMP%\MapTests.exe" || exit /b 1
           cl.exe %CXXFLAGS% Tests\LabTests.cpp Source\DeadWeight\DWSim.cpp /Fe:"%RUNNER_TEMP%\LabTests.exe" || exit /b 1
@@ -239,4 +241,5 @@ jobs:
           if (!$draft.draft -or $draft.tag_name -cne $tag -or $draft.target_commitish -cne $env:GITHUB_SHA -or
               $draft.assets.Count -ne 1 -or $draft.assets[0].name -cne 'DeadWeight-Win64.zip' -or
               $draft.assets[0].digest -ne "sha256:$env:EXPECTED") { throw 'Draft or asset changed since verification' }
-          gh api --method PATCH "repos/$repo/releases/$id" -F draft=false -f make_latest=true --jq .html_url
+          $latest = if ($draft.prerelease) { 'false' } else { 'true' }
+          gh api --method PATCH "repos/$repo/releases/$id" -F draft=false -f "make_latest=$latest" --jq .html_url

@@ -39,6 +39,8 @@ Drafts require push access, so the download and publication jobs receive `conten
 
 ## Smoke test and failure diagnosis
 
+The MSVC job also runs `Tests/FrameTests.cpp` to check UI slicing at different widths and scales. To test the pack in a standalone Development build with a graphics device, launch the game with `-DWPackTest -RenderOffscreen -unattended` and look for `DW_PACK_PASS`. This separate local check needs a viewport. It simulates normal key presses without writing to the hideout profile.
+
 The hosted runner launches the packaged game binary directly with `-DWSmoke -nullrhi -nosound -unattended -NoSplash -NoCrashDialog` and a unique absolute log path. Success requires a fresh `DW_SMOKE_PASS` marker and exit code zero within 120 seconds. The job prints the last 40 log lines. This exercises packaged startup and the game's smoke scenario. Rendering, controller feel and network play still require separate testing.
 
 For a failure in the combat job, run these commands in an x64 Visual Studio Developer Command Prompt at the project root.
