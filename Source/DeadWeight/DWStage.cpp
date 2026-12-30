@@ -1,4 +1,5 @@
 #include "DWStage.h"
+#include "DWBlender.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
 
@@ -534,6 +535,7 @@ void ADWStage::Setup(UMaterialInterface* Material)
     Stage.Deck();
     Stage.Bridge(Braziers);
     Stage.Apply(Causeway);
+    DWAttachBlender(this,Material,0);
     Skyline.Cathedral(Standards);
     Skyline.Apply(Ruins);
     Animate(-200,0);

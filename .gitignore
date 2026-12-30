@@ -19,3 +19,8 @@ __pycache__/
 .vsconfig
 *.code-workspace
 *.sln.DotSettings*
+# Local-only art review and unapproved imports
+/Art/Peasant/
+/Content/Weathered/
+/Tools/ImportPeasant.py
+!/Content/Models/*.obj

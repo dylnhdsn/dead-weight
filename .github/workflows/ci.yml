@@ -41,12 +41,19 @@ jobs:
           $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (!$vs) { throw 'MSVC x64 is missing' }
           "VCVARS=$vs\VC\Auxiliary\Build\vcvars64.bat" >> $env:GITHUB_ENV
-      - name: Compile and run engine-independent tests
+      - name: Run headless combat, inventory, map and lab tests
         shell: cmd
         run: |
           call "%VCVARS%" || exit /b 1
-          cl.exe /nologo /std:c++20 /EHsc /utf-8 /W4 /I Source\DeadWeight Tests\CombatTests.cpp Source\DeadWeight\DWSim.cpp /Fe:"%RUNNER_TEMP%\CombatTests.exe" || exit /b 1
+          set "CXXFLAGS=/nologo /std:c++20 /EHsc /utf-8 /W4 /I Source\DeadWeight"
+          cl.exe %CXXFLAGS% Tests\CombatTests.cpp Source\DeadWeight\DWSim.cpp /Fe:"%RUNNER_TEMP%\CombatTests.exe" || exit /b 1
           "%RUNNER_TEMP%\CombatTests.exe" || exit /b 1
+          cl.exe %CXXFLAGS% Tests\PackTests.cpp /Fe:"%RUNNER_TEMP%\PackTests.exe" || exit /b 1
+          "%RUNNER_TEMP%\PackTests.exe" || exit /b 1
+          cl.exe %CXXFLAGS% Tests\MapTests.cpp Source\DeadWeight\DWSim.cpp /Fe:"%RUNNER_TEMP%\MapTests.exe" || exit /b 1
+          "%RUNNER_TEMP%\MapTests.exe" || exit /b 1
+          cl.exe %CXXFLAGS% Tests\LabTests.cpp Source\DeadWeight\DWSim.cpp /Fe:"%RUNNER_TEMP%\LabTests.exe" || exit /b 1
+          "%RUNNER_TEMP%\LabTests.exe" || exit /b 1
 
   package:
     name: Cook Win64 Development

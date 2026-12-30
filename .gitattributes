@@ -7,3 +7,8 @@
 *.umap binary
 *.png binary
 *.wav binary
+*.inl text eol=lf
+*.fbx binary
+*.blend binary
+*.glb binary
+*.obj text eol=lf

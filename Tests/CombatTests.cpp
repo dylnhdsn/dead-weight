@@ -159,6 +159,174 @@ void ContactCancel()
     }
 }
 
+void DirectionalInfluence()
+{
+    for (int Facing : {-1, 1})
+    for (int Direction : {-1, 0, 1})
+    {
+        // Compensate for the defender's 7 cm walk on the contact tick.
+        auto R = Duel(Facing * 90 - Direction * 7);
+        R.Step(Light);
+        Advance(R, 3);
+        R.Step(0, Direction > 0 ? Right : Direction < 0 ? Left : 0);
+        CHECK(R.F[1].LastDI == Direction);
+        const int After = Facing * 103 + Direction * 8;
+        CHECK(R.F[1].X == After);
+        Advance(R, 6, 0, Direction > 0 ? Left : Right);
+        CHECK(R.F[1].X == After);
+        CHECK(R.F[1].LastDI == Direction);
+    }
+    auto Wall = Duel();
+    Wall.F[1].X = Edge;
+    Wall.F[0].X = Edge - 90;
+    Wall.Step(Light);
+    Advance(Wall, 3);
+    Wall.Step(0, Right);
+    CHECK(Wall.F[1].X == Edge);
+    CHECK(Wall.F[0].X == Edge - 98);
+}
+
+void PaidCancel()
+{
+    auto R = Duel();
+    R.Step(Heavy);
+    Advance(R, 21);
+    CHECK(R.F[0].Freeze == 7);
+    R.Step(Feint | Guard);
+    Advance(R, 6, Guard);
+    CHECK(R.F[0].Act == Cleave && R.F[0].Meter == 100);
+    R.Step(Guard);
+    CHECK(R.F[0].Act == StandGuard);
+    CHECK(R.F[0].Meter == 100 - CancelCost && R.F[0].Mark == Cancelled);
+    auto Blocked = Duel();
+    Blocked.Step(Light, Guard);
+    Advance(Blocked, 4, 0, Guard);
+    Blocked.Step(Feint | Heavy);
+    Advance(Blocked, 4);
+    CHECK(Blocked.F[0].Act == Jab && Blocked.F[0].Meter == 100);
+
+    auto Miss = Duel(150);
+    Miss.F[0].Bag = Quarrel;
+    Miss.Step(Light);
+    Advance(Miss, 6);
+    for (int Command : {int(Feint), Feint | Guard, Feint | Shoot, Feint | Jump})
+    {
+        auto Invalid = Miss;
+        Invalid.Step(Command);
+        CHECK(Invalid.F[0].Act == Jab && Invalid.F[0].Meter == 100);
+    }
+    auto Broke = Miss;
+    Broke.F[0].Meter = CancelCost - 1;
+    Broke.Step(Feint | Heavy);
+    CHECK(Broke.F[0].Act == Jab && Broke.F[0].Meter == CancelCost - 1);
+    Miss.Step(Feint | Heavy);
+    CHECK(Miss.F[0].Act == Cleave && Miss.F[0].Meter == 100 - CancelCost);
+    CHECK(Miss.F[0].Mark == Cancelled);
+}
+
+void ComboProration()
+{
+    for (int First : {int(Jab), int(Sweep), int(Cleave)})
+    {
+        auto R = Duel(73);
+        R.Step(First == Cleave ? Heavy : First == Sweep ? Down | Light : int(Light));
+        Advance(R, Moves[First].Startup - 1);
+        const int HP = R.F[1].HP;
+        Advance(R, R.F[0].Freeze);
+        // A cleave leaves 127 cm of separation. Step in for the jab.
+        if (First == Cleave)
+        {
+            R.Step(Feint | Right);
+            R.Step(Light);
+        }
+        else R.Step(Feint | Light);
+        const int Distance = R.F[1].X - R.F[0].X;
+        Advance(R, 4);
+        CHECK(R.F[1].Chain == 2 && R.F[1].Starter == First);
+        CHECK(R.F[1].HP == HP - (First == Jab ? 48 : First == Sweep ? 55 : 61));
+        CHECK(R.F[1].X - R.F[0].X == Distance + (First == Jab ? 29 : First == Sweep ? 25 : 21));
+        if (First == Jab)
+        {
+            R.Step(Feint | Light);
+            Advance(R, 7);
+            R.Step(0, Right);
+            CHECK(R.F[1].Chain == 3 && R.F[1].HP == HP - 48 - 42);
+            CHECK(R.F[1].X == 115 + 45 + 24);
+        }
+        Advance(R, 55);
+        CHECK(R.F[1].Chain == 0 && R.F[1].Starter == Still);
+    }
+}
+
+void QuarrelSpacing()
+{
+    for (int Range : {90, 91})
+    {
+        auto R = Duel(Range);
+        R.F[0].Bag = Quarrel;
+        R.Step(Light);
+        Advance(R, 4);
+        R.Step(Shoot);
+        Advance(R, 18);
+        CHECK(R.Frame == 24);
+        CHECK(R.F[1].HP == R.F[1].MaxHP - 65 - (Range == 90 ? 64 : 0));
+        if (Range == 91)
+        {
+            R.Step(0, Guard);
+            CHECK(R.F[1].Mark == Block);
+        }
+    }
+}
+
+void SwitchGuardDuringStun()
+{
+    auto R = Duel();
+    R.F[0].Bag = Seal;
+    R.Step(Cast, Guard | Down);
+    Advance(R, 48, 0, Guard | Down);
+    R.Step(Heavy, Guard | Down);
+    R.Step(0, Guard | Down);
+    CHECK(R.Frame == 51 && R.F[1].Mark == Block && R.F[1].Stun == 18);
+    auto Wrong = R;
+    Advance(R, 20, 0, Guard);
+    Advance(Wrong, 20, 0, Guard | Down);
+    CHECK(R.F[1].HP == R.F[1].MaxHP && R.F[1].Mark == Block);
+    CHECK(Wrong.F[1].HP < Wrong.F[1].MaxHP);
+}
+
+void ThrowProtection()
+{
+    auto R = Duel();
+    R.Step(Grab);
+    Advance(R, 5);
+    R.F[1].Owner = 0;
+    R.F[1].Stun = 1;
+    R.F[1].Act = StandGuard;
+    R.Step(0, Guard);
+    CHECK(R.F[1].HP == R.F[1].MaxHP);
+    auto JumpOut = R;
+    JumpOut.Step(0, Jump);
+    CHECK(JumpOut.F[1].HP == JumpOut.F[1].MaxHP);
+    R.Step(0, Guard);
+    CHECK(R.F[1].HP == R.F[1].MaxHP - Moves[Throw].Damage);
+}
+
+void FrameKill()
+{
+    auto Direct = Duel(140);
+    Direct.Step(Heavy, Jump);
+    Advance(Direct, 39);
+    CHECK(Direct.F[1].HP == Direct.F[1].MaxHP);
+    auto Timed = Duel(140);
+    Timed.Step(Light, Jump);
+    Advance(Timed, 15);
+    Timed.Step(Heavy);
+    Advance(Timed, 20);
+    CHECK(Timed.Frame == 37 && Timed.F[1].HP == Timed.F[1].MaxHP);
+    Timed.Step(0);
+    CHECK(Timed.F[1].HP == Timed.F[1].MaxHP - Moves[Cleave].Damage);
+}
+
 void SharedReaction()
 {
     auto R = Duel();
@@ -247,6 +415,33 @@ void TwoSidedGuard()
         CHECK(Wrong.F[0].HP < Wrong.F[0].MaxHP);
         CHECK(Wrong.F[0].Mark != Cover);
     }
+}
+
+void RearCoverImpactMove()
+{
+    auto R = Duel(105);
+    auto& Defender = R.F[0];
+    R.Step(Guard, Heavy);
+    Advance(R, Moves[Cleave].Startup - 1, Guard);
+    CHECK(Defender.Mark == Block && Defender.ImpactMove == Cleave);
+    const int Stop = Defender.Freeze, Stun = Defender.Stun;
+    CHECK(Stop > 0 && Stun > 0);
+
+    // The rear hit during local hitstop needs its own cue without taking over guard.
+    auto& Rear = R.F[2];
+    Rear.HP = Rear.MaxHP = 300;
+    Rear.X = Defender.X - 100;
+    Rear.Focus = 0;
+    Rear.Act = Sweep;
+    Rear.Age = Moves[Sweep].Startup - 1;
+    Rear.Duration = Moves[Sweep].Length();
+    R.Step(Guard);
+    CHECK(Defender.Mark == Cover && Defender.ImpactMove == Sweep);
+    CHECK(Defender.Owner == 1 && Defender.Act == StandGuard);
+    CHECK(Defender.Stun == Stun && Defender.Freeze == Stop - 1);
+    CHECK(Defender.HP == Defender.MaxHP);
+    R.Step(Guard);
+    CHECK(Defender.Mark == Cover && Defender.ImpactMove == Sweep);
 }
 
 void RivalPursuit()
@@ -401,7 +596,7 @@ void DefeatDropsLoot()
     CHECK(Drops == 1);
 }
 
-void LastTickHit()
+void DeathOnExtractionTick()
 {
     auto R = Duel();
     R.F[0].HP = 1;
@@ -412,9 +607,9 @@ void LastTickHit()
     Advance(R, ExitTicks - Moves[Jab].Startup, Use);
     R.Step(Use, Light);
     Advance(R, Moves[Jab].Startup - 2, Use);
-    CHECK(R.F[0].Progress == ExitTicks - 1);
+    CHECK(R.F[0].Progress == 89 && R.F[0].Status == Playing);
     R.Step(Use);
-    CHECK(R.F[0].Status == Dead);
+    CHECK(R.Frame == 90 && R.F[0].Status == Dead);
     CHECK(R.Vault[0] == 0);
     // A kill at the gate must still leave retrievable loot.
     Advance(R, 30);
@@ -426,18 +621,24 @@ void LastTickHit()
     CHECK(R.F[1].Progress == 1);
 }
 
-void TimeoutPreservesVault()
+void LongRaid()
 {
     auto R = Duel();
-    R.Frame = EndTime - 1;
     R.Vault[0] = Pommel;
     R.F[0].Bag = Crown;
-    R.Step(0);
-    CHECK(R.F[0].Status == Timeout);
-    CHECK(R.F[0].Bag == 0);
+    constexpr int TenMinutes = 10 * 60 * 60;
+    Advance(R, TenMinutes);
+    CHECK(R.Frame == TenMinutes);
+    CHECK(R.F[0].Alive() && R.F[1].Alive());
+    CHECK(R.F[0].Bag == Crown);
     CHECK(R.Vault[0] == Pommel);
+    R.F[0].X = ExitX;
+    R.F[0].Lane = 2;
+    Advance(R, ExitTicks, Use);
+    CHECK(R.F[0].Status == Escaped);
+    CHECK(R.Vault[0] == (Pommel | Crown));
     R.Reset();
-    CHECK(R.Vault[0] == Pommel);
+    CHECK(R.Vault[0] == (Pommel | Crown));
     CHECK(R.F[0].Alive());
 }
 }
@@ -451,9 +652,17 @@ int main()
         {"bell shield increases block separation", ShieldPushback},
         {"simultaneous jabs trade symmetrically", SimultaneousTrade},
         {"buffered cancel requires contact", ContactCancel},
+        {"directional influence samples the contact tick in world space", DirectionalInfluence},
+        {"paid cancel distinguishes clean hit, block, whiff and meter", PaidCancel},
+        {"starter proration, escalating separation and late DI", ComboProration},
+        {"jab into bolt is true at 90 cm and blockable at 91 cm", QuarrelSpacing},
+        {"guard height remains controllable during pillar blockstun", SwitchGuardDuringStun},
+        {"throw vulnerability starts on the first actionable tick", ThrowProtection},
+        {"16-tick whiff times a cleave against vertical jump", FrameKill},
         {"secondary hits share one damage allowance and do not reset stun", SharedReaction},
         {"burst displacement and stun limits", BurstTiming},
         {"frontal overhead plus rear low in both directions", TwoSidedGuard},
+        {"rear cover identifies the sweep during cleave hitstop", RearCoverImpactMove},
         {"lane timing and isolation", Lanes},
         {"rival crosses two lanes and closes to attack range", RivalPursuit},
         {"pair scaling, tag timing and cooldown", TagTiming},
@@ -462,8 +671,8 @@ int main()
         {"both gates bank only on tick 90", Extraction},
         {"leaving the channel resets extraction", InterruptedExtraction},
         {"defeat drops one unbanked item and persists", DefeatDropsLoot},
-        {"lethal damage wins on the final extraction tick and loot remains reachable", LastTickHit},
-        {"timeout drops carried loot and preserves the previous vault", TimeoutPreservesVault}
+        {"death wins on extraction tick 90 and loot remains reachable", DeathOnExtractionTick},
+        {"ten-minute raid keeps carried loot until extraction and preserves the vault", LongRaid}
     };
     int Failed = 0;
     for (auto& T : Cases)

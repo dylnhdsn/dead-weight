@@ -1,8 +1,30 @@
 # Dead Weight | Environment studies
 
-Six empty stages for the side-on combat camera. The three lanes share one walking surface. Use the dark foreground, play surface, landmark and atmospheric distance as separate parallax layers.
+Dead Weight takes place in one enormous, connected 2.5D open world. Each study shows one camera view of a landmark within it. The three lanes share one walking surface. Use the dark foreground, play surface, landmark and atmospheric distance as separate parallax layers.
 
 Style study reviewed before generation — [Salt Oath](../Studies/09-Salt-Oath.png). Each image uses its own text prompt in the built-in imagegen tool.
+
+## Proposed route through one region
+
+These six landmarks could form two linked loops within a much larger landscape. The roads and tunnels continue beyond this sketch. The links show travel connections, with distances left open.
+
+```text
+coast road ── Widow's Teeth ─── Cinder Tithe ─── Rain Forge ── forest road
+                   │                 │                │
+              tidal sluice      chapel steps      ore lift
+                   │                 │                │
+              Drowned Lock ──── Hide Chapel ──── Tithe Deep ── deep workings
+```
+
+From Cinder Tithe, a player heading for the forge could follow the exposed cart road or descend through the tannery, cross the ossuary and ride the ore lift back into daylight. The forge chimney glimpsed over the village roofs and the soot on the ore wagons below both point toward the same destination.
+
+## Open-world traversal
+
+The 24 metres in the prompts describe a local view. Continue the ground beyond both edges, with a common lane spacing and camera pitch across regions. Build longer stretches from repeatable sections of road, shore, masonry and woodland. Reserve the bell gable, wreck, waterwheel and other distinctive silhouettes for their own locations so players can navigate by sight.
+
+Give each landmark an approach, a crossing and a departure. For example, the player first sees the forge chimneys through the trees. Iron stains spread through puddles, the water flume enters overhead, then the furnace and wheel come into view. After the crossing, glowing slag dwindles to cold cinders along the cart track. From the opposite direction, the same clues work in reverse.
+
+Use quieter ground between landmarks so a long journey has changes in pace. Carry one distant feature through successive views while nearer objects move past it. At forks, show where another route goes with a visible opening and a continuing surface, such as rails leading into a mine. Keep the silhouettes of exits clear of foreground framing.
 
 ## Staging notes
 
