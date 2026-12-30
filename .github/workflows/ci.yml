@@ -1,0 +1,235 @@
+name: Dead Weight CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Fresh draft release tag targeted at the current main commit
+        type: string
+        required: true
+      sha256:
+        description: SHA-256 of DeadWeight-Win64.zip
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  simulation:
+    name: Combat tests (MSVC)
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find the x64 toolchain
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:GITHUB_REF -ne 'refs/heads/main') {
+            throw 'Select main to test a release candidate'
+          }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'MSVC x64 is missing' }
+          "VCVARS=$vs\VC\Auxiliary\Build\vcvars64.bat" >> $env:GITHUB_ENV
+      - name: Compile and run engine-independent tests
+        shell: cmd
+        run: |
+          call "%VCVARS%" || exit /b 1
+          cl.exe /nologo /std:c++20 /EHsc /utf-8 /W4 /I Source\DeadWeight Tests\CombatTests.cpp Source\DeadWeight\DWSim.cpp /Fe:"%RUNNER_TEMP%\CombatTests.exe" || exit /b 1
+          "%RUNNER_TEMP%\CombatTests.exe" || exit /b 1
+
+  package:
+    name: Cook Win64 Development
+    needs: simulation
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.repository == 'dylnhdsn/dead-weight' && vars.UE59_RUNNER_ENABLED == 'true'
+    runs-on: [self-hosted, Windows, X64, ue-5.9]
+    timeout-minutes: 120
+    outputs:
+      sha256: ${{ steps.zip.outputs.sha256 }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the editor and game, cook, stage and archive
+        id: zip
+        env:
+          ROOT_OVERRIDE: ${{ vars.UE59_ROOT }}
+        run: |
+          $root = $env:ROOT_OVERRIDE
+          if (!$root) { $root = $env:UE59_ROOT }
+          if (!$root) { $root = Join-Path $env:USERPROFILE 'Epic Games\UE_5.9' }
+          $version = Get-Content -Raw -LiteralPath "$root\Engine\Build\Build.version" | ConvertFrom-Json
+          if ($version.MajorVersion -ne 5 -or $version.MinorVersion -ne 9) { throw 'Expected Unreal Engine 5.9' }
+          $batch = Join-Path $root 'Engine\Build\BatchFiles'
+          $project = Join-Path $env:GITHUB_WORKSPACE 'DeadWeight.uproject'
+          $stage = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString('N'))
+          $zip = Join-Path $env:RUNNER_TEMP 'DeadWeight-Win64.zip'
+          & "$batch\Build.bat" DeadWeightEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE
+          if ($LASTEXITCODE) { throw 'Editor build failed' }
+          & "$batch\RunUAT.bat" BuildCookRun "-project=$project" -noP4 -unattended -platform=Win64 -clientconfig=Development -build -cook -stage -pak -iostore -package -prereqs -nodebuginfo -archive "-archivedirectory=$stage"
+          if ($LASTEXITCODE) { throw 'BuildCookRun failed' }
+          [IO.Compression.ZipFile]::CreateFromDirectory("$stage\Windows", $zip)
+          "sha256=$((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash)" >> $env:GITHUB_OUTPUT
+      - name: Stage the release archive for the hosted runner
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: win64-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/DeadWeight-Win64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  candidate:
+    name: Check the staged draft
+    needs: simulation
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.repository == 'dylnhdsn/dead-weight'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    # GitHub requires push access to see drafts. Never run the ZIP in this job.
+    permissions:
+      contents: write
+    outputs:
+      release: ${{ steps.verify.outputs.release }}
+      sha256: ${{ steps.verify.outputs.sha256 }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Verify draft, target commit and asset digest
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.candidate }}
+          EXPECTED: ${{ inputs.sha256 }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:TAG.Length -gt 96 -or $env:TAG -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*\z') { throw 'Invalid tag' }
+          if ($env:EXPECTED -notmatch '\A[0-9a-f]{64}\z') { throw 'Invalid SHA-256' }
+          $repo = $env:GITHUB_REPOSITORY
+          $id = gh release view $env:TAG --repo $repo --json databaseId --jq .databaseId
+          if ($id -notmatch '\A[0-9]+\z') { throw 'Draft release not found' }
+          $draft = gh api "repos/$repo/releases/$id" | ConvertFrom-Json
+          if (!$draft.draft -or $draft.tag_name -cne $env:TAG -or $draft.target_commitish -cne $env:GITHUB_SHA) {
+            throw 'Expected a draft targeting the full commit SHA of this main run'
+          }
+          if ($draft.assets.Count -ne 1 -or $draft.assets[0].name -cne 'DeadWeight-Win64.zip' -or $draft.assets[0].digest -ne "sha256:$env:EXPECTED") {
+            throw 'The draft must contain only DeadWeight-Win64.zip with the supplied digest'
+          }
+          gh release download $env:TAG --repo $repo --pattern DeadWeight-Win64.zip --dir $env:RUNNER_TEMP
+          $hash = (Get-FileHash -LiteralPath "$env:RUNNER_TEMP\DeadWeight-Win64.zip" -Algorithm SHA256).Hash
+          if ($hash -ne $env:EXPECTED) { throw 'Downloaded ZIP failed integrity verification' }
+          "release=$id" >> $env:GITHUB_OUTPUT
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+      - name: Stage the verified bytes for an isolated smoke test
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: win64-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/DeadWeight-Win64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  smoke:
+    name: Start the packaged game
+    needs: [package, candidate]
+    if: >-
+      !cancelled() && (needs.package.result == 'success' || needs.candidate.result == 'success')
+    runs-on: windows-2022
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact || needs.candidate.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/incoming
+      - name: Require DW_SMOKE_PASS and clean exit
+        env:
+          EXPECTED: ${{ needs.package.outputs.sha256 || needs.candidate.outputs.sha256 }}
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'incoming\DeadWeight-Win64.zip'
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $env:EXPECTED) { throw 'ZIP changed in transit' }
+          $base = Join-Path $env:RUNNER_TEMP 'game'
+          [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base)
+          $roots = @($base, "$base\Windows") | Where-Object { Test-Path -LiteralPath "$_\DeadWeight.exe" -PathType Leaf }
+          if (@($roots).Count -ne 1) { throw 'Missing or ambiguous Win64 game launcher' }
+          $exe = Join-Path $roots 'DeadWeight\Binaries\Win64\DeadWeight.exe'
+          $log = Join-Path $env:RUNNER_TEMP "Smoke-$([guid]::NewGuid()).log"
+          $argsForGame = '-DWSmoke -nullrhi -nosound -unattended -NoSplash -NoCrashDialog -abslog="' + $log + '"'
+          $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList $argsForGame -WindowStyle Hidden -PassThru
+          try {
+            if (!$process.WaitForExit(120000)) {
+              $process.Kill($true)
+              throw 'Smoke test exceeded 120 seconds'
+            }
+            if ($process.ExitCode -ne 0) { throw "Game exited with $($process.ExitCode)" }
+            if (!(Select-String -LiteralPath $log -Pattern '\bDW_SMOKE_PASS\b' -Quiet -CaseSensitive)) { throw 'Missing smoke marker' }
+          } finally {
+            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 40 | ForEach-Object { Write-Host "Game | $_" } }
+          }
+
+  publish:
+    name: Publish tested Win64 release
+    needs: [simulation, package, candidate, smoke]
+    if: >-
+      !cancelled() && github.repository == 'dylnhdsn/dead-weight' && github.ref == 'refs/heads/main' &&
+      needs.simulation.result == 'success' && needs.smoke.result == 'success' &&
+      ((github.event_name == 'push' && needs.package.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && needs.candidate.result == 'success'))
+    runs-on: windows-2022
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-win64
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.event_name == 'push'
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/incoming
+      - name: Check main, release target and digest again before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.candidate }}
+          DRAFT_ID: ${{ needs.candidate.outputs.release }}
+          EXPECTED: ${{ needs.package.outputs.sha256 || needs.candidate.outputs.sha256 }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $repo = $env:GITHUB_REPOSITORY
+          $tag = $env:TAG
+          $id = $env:DRAFT_ID
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+            $tag = "playtest-$env:GITHUB_RUN_NUMBER-$env:GITHUB_RUN_ATTEMPT"
+            $zip = Join-Path $env:RUNNER_TEMP 'incoming\DeadWeight-Win64.zip'
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $env:EXPECTED) { throw 'ZIP digest mismatch' }
+            $notes = "Win64 Development build from $env:GITHUB_SHA. SHA-256 $env:EXPECTED"
+            gh release create $tag $zip --repo $repo --target $env:GITHUB_SHA --draft --title "Dead Weight | $tag" --notes $notes
+            $id = gh release view $tag --repo $repo --json databaseId --jq .databaseId
+          }
+          $head = gh api "repos/$repo/commits/main" --jq .sha
+          if ($head -cne $env:GITHUB_SHA) { throw 'main has advanced. Build the new head before publishing.' }
+          $refs = gh api "repos/$repo/git/matching-refs/tags/$tag" | ConvertFrom-Json
+          if (@($refs | Where-Object { $_.ref -ceq "refs/tags/$tag" }).Count) { throw 'Use a fresh tag for this draft' }
+          $draft = gh api "repos/$repo/releases/$id" | ConvertFrom-Json
+          if (!$draft.draft -or $draft.tag_name -cne $tag -or $draft.target_commitish -cne $env:GITHUB_SHA -or
+              $draft.assets.Count -ne 1 -or $draft.assets[0].name -cne 'DeadWeight-Win64.zip' -or
+              $draft.assets[0].digest -ne "sha256:$env:EXPECTED") { throw 'Draft or asset changed since verification' }
+          gh api --method PATCH "repos/$repo/releases/$id" -F draft=false -f make_latest=true --jq .html_url
