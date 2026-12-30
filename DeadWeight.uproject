@@ -49,6 +49,17 @@
       "TargetAllowList": [
         "Editor"
       ]
+    },
+    {
+      "Name": "AndroidFileServer",
+      "Enabled": false
+    }
+  ],
+  "Modules": [
+    {
+      "Name": "DeadWeight",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
     }
   ]
 }
